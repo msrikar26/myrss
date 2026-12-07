@@ -1,7 +1,7 @@
 /* Feed URLs can be routed through different public CORS relays by editing this list. */
 const PROXIES = [
   url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-  url => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+  url => `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
   url => `https://proxy.cors.dev/raw?url=${encodeURIComponent(url)}`
 ];
 
@@ -50,6 +50,7 @@ const state = {
   loading: false,
   initialLoading: false,
   failedFeeds: [],
+  feedErrors: [],
   lastUpdated: 0,
   lastAttemptFailed: false
 };
@@ -110,6 +111,7 @@ function feedSignature(feeds) {
 
 function isFreshCache(cache) {
   return Boolean(cache && Number.isFinite(cache.savedAt) && Date.now() - cache.savedAt < CACHE_TTL &&
+    (!Array.isArray(cache.failedUrls) || cache.failedUrls.length === 0) &&
     cache.feedSignature === feedSignature(state.feeds));
 }
 
@@ -235,7 +237,8 @@ function renderWarning() {
   const label = names.length === 1 ? `${names[0]} couldn't be reached` : `${names.length} sources couldn't be reached`;
   const failedUrls = new Set(state.failedFeeds.map(feed => feed.url));
   const hasSavedStories = state.items.some(item => failedUrls.has(item.feedUrl));
-  elements.warning.textContent = `${label}. Other available stories are shown${hasSavedStories ? ", along with saved stories for unavailable sources" : ""}.`;
+  const detail = state.feedErrors[0]?.message;
+  elements.warning.textContent = `${label}. Other available stories are shown${hasSavedStories ? ", along with saved stories for unavailable sources" : ""}.${detail ? ` Last error: ${detail}` : ""}`;
   elements.warning.hidden = false;
 }
 
@@ -485,32 +488,44 @@ function parseFeed(xmlText, feed) {
 }
 
 async function fetchFeed(feed) {
-  const controller = new AbortController();
-  let timeoutId;
-  const timeout = new Promise((_, reject) => {
-    timeoutId = window.setTimeout(() => {
-      controller.abort();
-      reject(new Error("Timed out after 10 seconds."));
-    }, REQUEST_TIMEOUT);
-  });
+  const deadline = Date.now() + REQUEST_TIMEOUT;
+  const attemptBudget = Math.ceil(REQUEST_TIMEOUT / PROXIES.length);
+  let lastError = new Error("No proxy returned a response.");
 
-  const request = (async () => {
-    let lastError = new Error("Every feed proxy failed.");
-    for (const makeProxyUrl of PROXIES) {
-      try {
-        const response = await fetch(makeProxyUrl(feed.url), { signal: controller.signal, cache: "no-store", credentials: "omit" });
-        if (!response.ok) throw new Error(`Proxy returned HTTP ${response.status}.`);
-        return parseFeed(await response.text(), feed);
-      } catch (error) {
-        lastError = error;
-        if (controller.signal.aborted) throw new Error("Timed out after 10 seconds.");
-      }
+  for (const makeProxyUrl of PROXIES) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+
+    const controller = new AbortController();
+    const attemptTimeout = Math.min(attemptBudget, remaining);
+    let timeoutId;
+    const timeout = new Promise((_, reject) => {
+      timeoutId = window.setTimeout(() => {
+        controller.abort();
+        reject(new Error(`Proxy timed out after ${(attemptTimeout / 1000).toFixed(1)} seconds.`));
+      }, attemptTimeout);
+    });
+    const request = (async () => {
+      const response = await fetch(makeProxyUrl(feed.url), {
+        signal: controller.signal,
+        cache: "no-store",
+        credentials: "omit"
+      });
+      if (!response.ok) throw new Error(`Proxy returned HTTP ${response.status}.`);
+      return parseFeed(await response.text(), feed);
+    })();
+
+    try {
+      return await Promise.race([request, timeout]);
+    } catch (error) {
+      lastError = error;
+    } finally {
+      window.clearTimeout(timeoutId);
     }
-    throw lastError;
-  })();
+  }
 
-  try { return await Promise.race([request, timeout]); }
-  finally { window.clearTimeout(timeoutId); }
+  if (Date.now() >= deadline) throw new Error(`Feed timed out after 10 seconds. Last proxy error: ${lastError.message}`);
+  throw new Error(`All proxies failed. Last proxy error: ${lastError.message}`);
 }
 
 function normalizeLink(link) {
@@ -548,6 +563,7 @@ async function refreshFeeds() {
   if (state.feeds.length === 0) {
     state.items = [];
     state.failedFeeds = [];
+    state.feedErrors = [];
     state.lastUpdated = Date.now();
     state.lastAttemptFailed = false;
     state.initialLoading = false;
@@ -566,6 +582,7 @@ async function refreshFeeds() {
   const cache = existingCache || { feedItems: {}, failedUrls: [], savedAt: 0, feedSignature: "" };
   if (!cache.feedItems || typeof cache.feedItems !== "object") cache.feedItems = {};
   const failed = [];
+  const errors = [];
 
   results.forEach((result, index) => {
     const feed = requestedFeeds[index];
@@ -573,11 +590,17 @@ async function refreshFeeds() {
       cache.feedItems[feed.url] = { items: result.value, updatedAt: Date.now() };
     } else {
       failed.push(feed);
+      errors.push({
+        feedUrl: feed.url,
+        message: result.reason instanceof Error ? result.reason.message : String(result.reason)
+      });
     }
   });
 
   state.items = getCachedItems(cache);
   state.failedFeeds = failed.filter(feed => state.feeds.some(current => current.url === feed.url));
+  const failedUrls = new Set(state.failedFeeds.map(feed => feed.url));
+  state.feedErrors = errors.filter(error => failedUrls.has(error.feedUrl));
   state.lastAttemptFailed = state.failedFeeds.length === state.feeds.length && state.feeds.length > 0 && requestedSignature === feedSignature(state.feeds);
   state.lastUpdated = Date.now();
   state.visibleCount = PAGE_SIZE;
@@ -597,6 +620,7 @@ function useFreshCacheIfAvailable() {
   if (!isFreshCache(cache)) return false;
   state.items = getCachedItems(cache);
   state.failedFeeds = state.feeds.filter(feed => (cache.failedUrls || []).includes(feed.url));
+  state.feedErrors = [];
   state.lastAttemptFailed = state.failedFeeds.length === state.feeds.length && state.feeds.length > 0;
   state.lastUpdated = cache.savedAt;
   state.initialLoading = false;
