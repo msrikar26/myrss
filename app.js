@@ -1,7 +1,8 @@
 /* Feed URLs can be routed through different public CORS relays by editing this list. */
 const PROXIES = [
   url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-  url => `https://corsproxy.io/?${encodeURIComponent(url)}`
+  url => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+  url => `https://proxy.cors.dev/raw?url=${encodeURIComponent(url)}`
 ];
 
 const DEFAULT_FEEDS = [
@@ -497,7 +498,7 @@ async function fetchFeed(feed) {
     let lastError = new Error("Every feed proxy failed.");
     for (const makeProxyUrl of PROXIES) {
       try {
-        const response = await fetch(makeProxyUrl(feed.url), { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(makeProxyUrl(feed.url), { signal: controller.signal, cache: "no-store", credentials: "omit" });
         if (!response.ok) throw new Error(`Proxy returned HTTP ${response.status}.`);
         return parseFeed(await response.text(), feed);
       } catch (error) {
