@@ -51,6 +51,7 @@ const elements = {
   search: document.getElementById("search-input"),
   refresh: document.getElementById("refresh-button"),
   theme: document.getElementById("theme-button"),
+  language: document.getElementById("language-button"),
   chips: document.getElementById("source-chips"),
   storyGrid: document.getElementById("story-grid"),
   storyCount: document.getElementById("story-count"),
