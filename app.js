@@ -5,12 +5,20 @@ const PROXIES = [
   url => `https://proxy.cors.dev/raw?url=${encodeURIComponent(url)}`
 ];
 
+const HACKER_NEWS_URL = "https://hnrss.org/frontpage";
+const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v2";
+const INDIAN_FEEDS = [
+  { name: "Indian Express", url: "https://indianexpress.com/section/india/feed/" },
+  { name: "India Today", url: "https://www.indiatoday.in/rss/1206514" },
+  { name: "Times of India", url: "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms" }
+];
+
 const DEFAULT_FEEDS = [
   { name: "BBC News", url: "https://feeds.bbci.co.uk/news/rss.xml" },
   { name: "The Hindu", url: "https://www.thehindu.com/news/national/feeder/default.rss" },
   { name: "NDTV", url: "https://feeds.feedburner.com/ndtvnews-top-stories" },
-  { name: "TechCrunch", url: "https://techcrunch.com/feed/" },
-  { name: "Hacker News", url: "https://hnrss.org/frontpage" }
+  ...INDIAN_FEEDS.map(feed => ({ ...feed })),
+  { name: "TechCrunch", url: "https://techcrunch.com/feed/" }
 ];
 
 const FEED_STORAGE_KEY = "dailybrief.feeds.v1";
@@ -66,14 +74,31 @@ if ("IntersectionObserver" in window) {
 }
 
 function readFeeds() {
+  const defaults = () => DEFAULT_FEEDS.map(feed => ({ ...feed }));
   try {
     const saved = localStorage.getItem(FEED_STORAGE_KEY);
-    if (saved === null) return DEFAULT_FEEDS.map(feed => ({ ...feed }));
+    if (saved === null) {
+      try { localStorage.setItem(FEED_MIGRATION_KEY, "done"); } catch { /* Keep defaults usable if storage is blocked. */ }
+      return defaults();
+    }
     const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return DEFAULT_FEEDS.map(feed => ({ ...feed }));
-    return parsed.filter(feed => feed && typeof feed.url === "string" && typeof feed.name === "string");
+    if (!Array.isArray(parsed)) return defaults();
+    let feeds = parsed.filter(feed => feed && typeof feed.url === "string" && typeof feed.name === "string");
+
+    // Migrate existing readers once: remove Hacker News, add Indian publishers, and keep custom sources.
+    if (localStorage.getItem(FEED_MIGRATION_KEY) !== "done") {
+      feeds = feeds.filter(feed => normalizeLink(feed.url) !== normalizeLink(HACKER_NEWS_URL));
+      for (const feed of INDIAN_FEEDS) {
+        if (!feeds.some(current => normalizeLink(current.url) === normalizeLink(feed.url))) feeds.push({ ...feed });
+      }
+      try {
+        localStorage.setItem(FEED_STORAGE_KEY, JSON.stringify(feeds));
+        localStorage.setItem(FEED_MIGRATION_KEY, "done");
+      } catch { /* Keep the migrated list for this page view if storage is unavailable. */ }
+    }
+    return feeds;
   } catch {
-    return DEFAULT_FEEDS.map(feed => ({ ...feed }));
+    return defaults();
   }
 }
 
