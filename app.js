@@ -18,6 +18,7 @@ const CACHE_STORAGE_KEY = "dailybrief.cache.v1";
 const THEME_STORAGE_KEY = "dailybrief.theme.v1";
 const CACHE_TTL = 5 * 60 * 1000;
 const REQUEST_TIMEOUT = 10 * 1000;
+const PROXY_TIMEOUTS = [3300, 1400, 5300]; // Keep the per-feed budget at 10 seconds.
 const PAGE_SIZE = 24;
 
 const elements = {
@@ -489,15 +490,15 @@ function parseFeed(xmlText, feed) {
 
 async function fetchFeed(feed) {
   const deadline = Date.now() + REQUEST_TIMEOUT;
-  const attemptBudget = Math.ceil(REQUEST_TIMEOUT / PROXIES.length);
   let lastError = new Error("No proxy returned a response.");
 
-  for (const makeProxyUrl of PROXIES) {
+  for (let index = 0; index < PROXIES.length; index += 1) {
+    const makeProxyUrl = PROXIES[index];
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
 
     const controller = new AbortController();
-    const attemptTimeout = Math.min(attemptBudget, remaining);
+    const attemptTimeout = Math.min(PROXY_TIMEOUTS[index] ?? remaining, remaining);
     let timeoutId;
     const timeout = new Promise((_, reject) => {
       timeoutId = window.setTimeout(() => {
