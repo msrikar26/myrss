@@ -32,8 +32,7 @@ const elements = {
   updateNote: document.getElementById("update-note"),
   warning: document.getElementById("feed-warning"),
   statePanel: document.getElementById("state-panel"),
-  loadMoreWrap: document.getElementById("load-more-wrap"),
-  loadMore: document.getElementById("load-more-button"),
+  scrollSentinel: document.getElementById("scroll-sentinel"),
   managerDetails: document.getElementById("feed-manager-details"),
   managerCount: document.getElementById("manager-count"),
   sourceList: document.getElementById("source-list"),
@@ -55,6 +54,16 @@ const state = {
   lastUpdated: 0,
   lastAttemptFailed: false
 };
+
+// Observe the bottom sentinel and append another page before the reader reaches it.
+let scrollObserver = null;
+let scrollCheckPending = false;
+let appendingBatch = false;
+if ("IntersectionObserver" in window) {
+  scrollObserver = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) appendNextBatch();
+  }, { rootMargin: "700px 0px" });
+}
 
 function readFeeds() {
   try {
@@ -257,7 +266,8 @@ function renderStories() {
   clearChildren(elements.statePanel);
   elements.storyGrid.hidden = false;
   elements.statePanel.hidden = true;
-  elements.loadMoreWrap.hidden = true;
+  elements.scrollSentinel.hidden = true;
+  scrollObserver?.unobserve(elements.scrollSentinel);
 
   const matches = filteredItems();
   elements.storyCount.textContent = String(matches.length);
@@ -282,15 +292,57 @@ function renderStories() {
     return;
   }
 
-  elements.storyGrid.hidden = false;
-  for (const item of matches.slice(0, state.visibleCount)) elements.storyGrid.append(makeStoryCard(item));
-  if (matches.length > state.visibleCount) {
-    elements.loadMoreWrap.hidden = false;
-    const remaining = matches.length - state.visibleCount;
-    elements.loadMore.firstChild.textContent = `Load ${Math.min(remaining, PAGE_SIZE)} more stories `;
+  const firstPageEnd = Math.min(state.visibleCount, matches.length);
+  for (const item of matches.slice(0, firstPageEnd)) elements.storyGrid.append(makeStoryCard(item));
+  if (matches.length > firstPageEnd) {
+    elements.scrollSentinel.hidden = false;
+    if (scrollObserver) scrollObserver.observe(elements.scrollSentinel);
+    else scheduleScrollCheck();
   }
 }
 
+function appendNextBatch() {
+  if (appendingBatch || elements.scrollSentinel.hidden) return;
+  const matches = filteredItems();
+  const start = Math.min(state.visibleCount, matches.length);
+  const end = Math.min(start + PAGE_SIZE, matches.length);
+  if (start >= end) {
+    elements.scrollSentinel.hidden = true;
+    scrollObserver?.unobserve(elements.scrollSentinel);
+    return;
+  }
+
+  appendingBatch = true;
+  for (const item of matches.slice(start, end)) elements.storyGrid.append(makeStoryCard(item));
+  state.visibleCount = end;
+  appendingBatch = false;
+
+  if (end >= matches.length) {
+    elements.scrollSentinel.hidden = true;
+    scrollObserver?.unobserve(elements.scrollSentinel);
+    return;
+  }
+
+  if (scrollObserver) {
+    scrollObserver.unobserve(elements.scrollSentinel);
+    requestAnimationFrame(() => {
+      if (!elements.scrollSentinel.hidden) scrollObserver.observe(elements.scrollSentinel);
+    });
+  } else {
+    scheduleScrollCheck();
+  }
+}
+
+function scheduleScrollCheck() {
+  if (scrollCheckPending || elements.scrollSentinel.hidden) return;
+  scrollCheckPending = true;
+  requestAnimationFrame(() => {
+    scrollCheckPending = false;
+    if (!elements.scrollSentinel.hidden && elements.scrollSentinel.getBoundingClientRect().top <= window.innerHeight + 700) {
+      appendNextBatch();
+    }
+  });
+}
 function showState(icon, title, description, actionLabel) {
   const iconNode = makeElement("span", "state-icon", icon);
   iconNode.setAttribute("aria-hidden", "true");
@@ -672,10 +724,10 @@ elements.theme.addEventListener("click", () => {
   setTheme(next);
 });
 elements.addFeedForm.addEventListener("submit", addFeed);
-elements.loadMore.addEventListener("click", () => {
-  state.visibleCount += PAGE_SIZE;
-  renderStories();
-});
+if (!scrollObserver) {
+  window.addEventListener("scroll", scheduleScrollCheck, { passive: true });
+  window.addEventListener("resize", scheduleScrollCheck);
+}
 
 document.addEventListener("keydown", event => {
   if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
