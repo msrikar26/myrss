@@ -430,13 +430,13 @@ function renderStories() {
     elements.storyGrid.hidden = true;
     const hasFilters = state.query.trim() || state.filter !== "all";
     if (state.feeds.length === 0) {
-      showState("＋", "Your newsroom starts here", "Add an RSS or Atom feed above to bring your favorite sources together.");
+      showState("＋", t("noSourcesTitle"), t("noSourcesDescription"));
     } else if (state.lastAttemptFailed && state.items.length === 0) {
-      showState("↻", "We couldn't reach your feeds", "Check your connection or try again in a moment. Your feed list is saved in this browser.", "Try again");
+      showState("↻", t("feedErrorTitle"), t("feedErrorDescription"), t("tryAgain"));
     } else if (hasFilters) {
-      showState("⌕", "No stories match", "Try a different search or choose another source.");
+      showState("⌕", t("noMatchesTitle"), t("noMatchesDescription"));
     } else {
-      showState("✳", "Nothing new just yet", "There are no stories in these feeds right now. Try refreshing in a little while.", "Refresh feeds");
+      showState("✳", t("nothingNewTitle"), t("nothingNewDescription"), t("refreshNow"));
     }
     return;
   }
@@ -549,24 +549,38 @@ function makeStoryCard(item) {
   meta.append(time);
 
   const heading = makeElement("h3", "card-title");
+  const originalTitle = item.title || t("untitledStory");
+  const originalSummary = item.summary || t("openStoryHint");
+  const titleNode = makeElement(item.link ? "a" : "span", "", currentLanguage === "te" ? t("translating") : originalTitle);
   if (item.link) {
-    const titleLink = makeElement("a", "", item.title || "Untitled story");
-    titleLink.href = item.link;
-    titleLink.target = "_blank";
-    titleLink.rel = "noopener noreferrer";
-    heading.append(titleLink);
-  } else {
-    heading.append(makeElement("span", "", item.title || "Untitled story"));
+    titleNode.href = item.link;
+    titleNode.target = "_blank";
+    titleNode.rel = "noopener noreferrer";
   }
-  const summary = makeElement("p", "card-summary", item.summary || "Open the story to read the full article.");
+  heading.append(titleNode);
+  const summary = makeElement("p", "card-summary", currentLanguage === "te" ? t("translating") : originalSummary);
+  const translationNote = currentLanguage === "te" ? makeElement("p", "translation-note", t("translating")) : null;
   body.append(meta, heading, summary);
+  if (translationNote) body.append(translationNote);
+
+  // Translate only displayed cards, using a small queue and a local cache to limit requests.
+  if (currentLanguage === "te") {
+    Promise.all([getTranslatedText(originalTitle), getTranslatedText(originalSummary)]).then(([translatedTitle, translatedSummary]) => {
+      if (!article.isConnected || currentLanguage !== "te") return;
+      titleNode.textContent = translatedTitle.value;
+      summary.textContent = translatedSummary.value;
+      translationNote.textContent = translatedTitle.translated && translatedSummary.translated
+        ? t("translatedNote")
+        : t("translationPartial");
+    });
+  }
 
   if (item.link) {
     const readLink = makeElement("a", "read-link");
     readLink.href = item.link;
     readLink.target = "_blank";
     readLink.rel = "noopener noreferrer";
-    readLink.append(document.createTextNode("Read story "), makeElement("span", "", "↗"));
+    readLink.append(document.createTextNode(t("readStory") + " "), makeElement("span", "", "↗"));
     body.append(readLink);
   }
 
