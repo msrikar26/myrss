@@ -14,7 +14,7 @@ const DEFAULT_FEEDS = [
 ];
 
 const FEED_STORAGE_KEY = "dailybrief.feeds.v1";
-const CACHE_STORAGE_KEY = "dailybrief.cache.v1";
+const CACHE_STORAGE_KEY = "dailybrief.cache.v2";
 const THEME_STORAGE_KEY = "dailybrief.theme.v1";
 const CACHE_TTL = 5 * 60 * 1000;
 const REQUEST_TIMEOUT = 10 * 1000;
@@ -476,31 +476,66 @@ function getLink(node, baseUrl) {
   return safeHttpUrl(guid, baseUrl);
 }
 
-function extractImage(node, descriptionHtml, baseUrl) {
+function srcsetCandidates(value) {
+  if (!value) return [];
+  return value.split(",")
+    .map((candidate, index) => {
+      const parts = candidate.trim().split(/\\s+/);
+      const descriptor = parts[1] || "";
+      const score = Number.parseFloat(descriptor) || 0;
+      return { url: parts[0] || "", score, index };
+    })
+    .filter(candidate => candidate.url)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(candidate => candidate.url);
+}
+
+function imageTagCandidates(image) {
+  return [
+    image.getAttribute("data-lazy-src"),
+    image.getAttribute("data-original"),
+    image.getAttribute("data-src"),
+    ...srcsetCandidates(image.getAttribute("data-srcset")),
+    ...srcsetCandidates(image.getAttribute("srcset")),
+    image.getAttribute("src")
+  ].filter(Boolean);
+}
+
+function extractImage(node, descriptionValues, baseUrl) {
   const candidates = [];
   for (const name of ["content", "thumbnail", "enclosure"]) {
     for (const media of findDescendantsByName(node, name)) {
       const medium = (media.getAttribute("medium") || "").toLowerCase();
-      if (medium === "video") continue;
+      const type = (media.getAttribute("type") || "").toLowerCase();
+      if (medium === "video" || type.startsWith("video/")) continue;
+      if (name === "enclosure" && type && !type.startsWith("image/")) continue;
       candidates.push(media.getAttribute("url") || media.getAttribute("href") || media.getAttribute("src") || "");
     }
   }
-  if (descriptionHtml) {
-    const parsed = new DOMParser().parseFromString(descriptionHtml, "text/html");
-    const firstImage = parsed.querySelector("img");
-    if (firstImage) {
-      const srcset = firstImage.getAttribute("srcset");
-      const firstSrcsetUrl = srcset ? srcset.split(",")[0].trim().split(/\s+/)[0] : "";
-      candidates.push(firstImage.getAttribute("src") || firstImage.getAttribute("data-src") || firstSrcsetUrl);
+
+  // Atom XHTML may contain real <img> nodes, while RSS often embeds HTML as text.
+  for (const image of findDescendantsByName(node, "img")) candidates.push(...imageTagCandidates(image));
+  const descriptions = Array.isArray(descriptionValues) ? descriptionValues : [descriptionValues];
+  for (const description of descriptions) {
+    if (!description) continue;
+    let markup = description;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const parsed = new DOMParser().parseFromString(markup, "text/html");
+      const images = Array.from(parsed.querySelectorAll("img"));
+      for (const image of images) candidates.push(...imageTagCandidates(image));
+      if (images.length) break;
+      const decoded = parsed.body?.textContent || "";
+      if (!decoded || decoded === markup) break;
+      markup = decoded;
     }
   }
+
   for (const candidate of candidates) {
     const safe = safeHttpUrl(candidate, baseUrl);
     if (safe) return safe;
   }
   return "";
 }
-
 function stripHtml(value) {
   if (!value) return "";
   const parsed = new DOMParser().parseFromString(value, "text/html");
@@ -523,8 +558,9 @@ function parseFeed(xmlText, feed) {
 
   return entries.map(entry => {
     const title = findDirectText(entry, ["title"]) || "Untitled story";
-    const description = findDirectText(entry, ["description", "encoded", "summary", "content", "subtitle"]);
-    const summaryRaw = description || findDirectText(entry, ["summary", "content"]);
+    const descriptionValues = directChildrenByName(entry, ["description", "encoded", "summary", "content", "subtitle"])
+      .map(node => node.textContent.trim());
+    const summaryRaw = descriptionValues.find(Boolean) || "";
     const dateText = findDirectText(entry, ["pubdate", "published", "updated", "date", "issued"]);
     const timestamp = Date.parse(dateText);
     const link = getLink(entry, feed.url);
@@ -532,7 +568,7 @@ function parseFeed(xmlText, feed) {
       title: stripHtml(title),
       summary: makeSummary(summaryRaw),
       link,
-      image: extractImage(entry, summaryRaw, feed.url),
+      image: extractImage(entry, descriptionValues, feed.url),
       date: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : "",
       source: feed.name,
       feedUrl: feed.url
