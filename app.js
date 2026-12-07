@@ -396,7 +396,7 @@ function renderWarning() {
   const label = names.length === 1 ? t("oneFeedFailed", { name: names[0] }) : t("manyFeedsFailed", { count: names.length });
   const failedUrls = new Set(state.failedFeeds.map(feed => feed.url));
   const hasSavedStories = state.items.some(item => failedUrls.has(item.feedUrl));
-  const detail = state.feedErrors[0]?.message;
+  const detail = currentLanguage === "te" ? "" : state.feedErrors[0]?.message;
   elements.warning.textContent = `${label} ${t("otherStoriesShown")}${hasSavedStories ? ` ${t("savedStoriesShown")}` : ""}.${detail ? ` ${t("lastError")} ${detail}` : ""}`;
   elements.warning.hidden = false;
 }
