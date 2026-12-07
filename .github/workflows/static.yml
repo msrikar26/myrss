@@ -36,6 +36,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          # Unique per run and attempt, so retries do not collide with old artifacts.
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           # Upload entire repository
           path: '.'
       - name: Deploy to GitHub Pages
