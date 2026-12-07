@@ -137,11 +137,118 @@ function saveCache(cache) {
   try { localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch { /* Keep the reader usable if storage is full or unavailable. */ }
 }
 
+function currentLocale() {
+  return currentLanguage === "te" ? "te-IN" : undefined;
+}
+
+function t(key, values = {}) {
+  let text = UI_TEXT[currentLanguage]?.[key] || UI_TEXT.en[key] || key;
+  for (const [name, value] of Object.entries(values)) text = text.split("{" + name + "}").join(String(value));
+  return text;
+}
+
+function readLanguage() {
+  try { return localStorage.getItem(LANGUAGE_STORAGE_KEY) === "te" ? "te" : "en"; }
+  catch { return "en"; }
+}
+
+function applyStaticTranslations() {
+  document.documentElement.lang = currentLanguage;
+  document.title = t("documentTitle");
+  document.querySelectorAll("[data-i18n]").forEach(node => { node.textContent = t(node.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(node => { node.placeholder = t(node.dataset.i18nPlaceholder); });
+  document.querySelectorAll("[data-i18n-aria]").forEach(node => { node.setAttribute("aria-label", t(node.dataset.i18nAria)); });
+  document.querySelectorAll("[data-i18n-title]").forEach(node => {
+    if (node.tagName !== "TITLE") node.title = t(node.dataset.i18nTitle);
+  });
+  elements.language.textContent = currentLanguage === "te" ? "English" : "తెలుగు";
+  elements.language.setAttribute("aria-label", t(currentLanguage === "te" ? "switchToEnglish" : "switchToTelugu"));
+  elements.language.title = t(currentLanguage === "te" ? "switchToEnglish" : "switchToTelugu");
+}
+
+function readTranslationCache() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TRANSLATION_CACHE_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
+}
+
+function saveTranslationCache() {
+  try {
+    translationCache = Object.fromEntries(Object.entries(translationCache).slice(-300));
+    localStorage.setItem(TRANSLATION_CACHE_KEY, JSON.stringify(translationCache));
+  } catch { /* Translations remain available for this page view if storage is unavailable. */ }
+}
+
+function queueTranslation(text) {
+  return new Promise((resolve, reject) => {
+    translationQueue.push({ text, resolve, reject });
+    processTranslationQueue();
+  });
+}
+
+function processTranslationQueue() {
+  while (activeTranslations < 3 && translationQueue.length) {
+    const job = translationQueue.shift();
+    if (currentLanguage !== "te") {
+      job.resolve(null);
+      continue;
+    }
+    activeTranslations += 1;
+    const endpoint = new URL(TRANSLATION_ENDPOINT);
+    endpoint.searchParams.set("client", "gtx");
+    endpoint.searchParams.set("sl", "auto");
+    endpoint.searchParams.set("tl", "te");
+    endpoint.searchParams.set("dt", "t");
+    endpoint.searchParams.set("q", job.text);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+    fetch(endpoint.href, { signal: controller.signal, cache: "force-cache", credentials: "omit" })
+      .then(response => {
+        if (!response.ok) throw new Error("Translation service returned HTTP " + response.status + ".");
+        return response.json();
+      })
+      .then(payload => {
+        const translated = Array.isArray(payload?.[0])
+          ? payload[0].map(part => Array.isArray(part) ? part[0] || "" : "").join("").trim()
+          : "";
+        if (!translated) throw new Error("Translation service returned no text.");
+        job.resolve(translated);
+      })
+      .catch(job.reject)
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        activeTranslations -= 1;
+        processTranslationQueue();
+      });
+  }
+}
+
+function getTranslatedText(value) {
+  const original = String(value || "").trim();
+  if (!original || currentLanguage !== "te") return Promise.resolve({ value: original, translated: false });
+  if (Object.prototype.hasOwnProperty.call(translationCache, original)) {
+    return Promise.resolve({ value: translationCache[original], translated: true });
+  }
+  if (translationPromises.has(original)) return translationPromises.get(original);
+  const promise = queueTranslation(original)
+    .then(translated => {
+      if (!translated) return { value: original, translated: false };
+      translationCache[original] = translated;
+      saveTranslationCache();
+      return { value: translated, translated: true };
+    })
+    .catch(() => ({ value: original, translated: false }))
+    .finally(() => translationPromises.delete(original));
+  translationPromises.set(original, promise);
+  return promise;
+}
+
 function setTheme(theme) {
   const dark = theme === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   elements.theme.querySelector(".theme-glyph").textContent = dark ? "☀" : "☾";
-  const label = dark ? "Switch to light mode" : "Switch to dark mode";
+  const label = t(dark ? "switchToLight" : "switchToDark");
   elements.theme.setAttribute("aria-label", label);
   elements.theme.title = label;
   try { localStorage.setItem(THEME_STORAGE_KEY, dark ? "dark" : "light"); } catch { /* Theme still applies for this page view. */ }
@@ -178,13 +285,13 @@ function getCachedItems(cache, feeds = state.feeds) {
 }
 
 function setTodayLabel() {
-  const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
-  elements.todayLabel.textContent = `YOUR DAILY EDITION · ${today.toUpperCase()}`;
+  const today = new Intl.DateTimeFormat(currentLocale(), { weekday: "long", month: "long", day: "numeric" }).format(new Date());
+  elements.todayLabel.textContent = `${t("editionPrefix")} · ${currentLanguage === "en" ? today.toUpperCase() : today}`;
 }
 
 function normalizeFeedUrl(raw) {
   const parsed = new URL(raw);
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Use a web feed URL that starts with http:// or https://.");
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error(t("invalidFeedUrl"));
   return parsed.href;
 }
 
@@ -209,15 +316,15 @@ function makeElement(tagName, className, text) {
 function renderSourceControls() {
   clearChildren(elements.chips);
   const allCount = countItemsForFilter("all");
-  elements.chips.append(makeChip("all", "All stories", allCount));
+  elements.chips.append(makeChip("all", t("allStories"), allCount));
   for (const feed of state.feeds) {
     elements.chips.append(makeChip(feed.url, feed.name, countItemsForFilter(feed.url)));
   }
 
   clearChildren(elements.sourceList);
-  elements.managerCount.textContent = `${state.feeds.length} ${state.feeds.length === 1 ? "source" : "sources"}`;
+  elements.managerCount.textContent = t(state.feeds.length === 1 ? "sourceOne" : "sourceMany", { count: state.feeds.length });
   if (state.feeds.length === 0) {
-    const empty = makeElement("li", "source-list-empty", "No sources yet. Add a feed URL above to get started.");
+    const empty = makeElement("li", "source-list-empty", t("noSources"));
     empty.style.cssText = "grid-column: 1 / -1; padding: 10px 2px; color: var(--muted); font-size: 12px;";
     elements.sourceList.append(empty);
     return;
@@ -232,8 +339,8 @@ function renderSourceControls() {
     details.append(makeElement("small", "", feed.url));
     const remove = makeElement("button", "remove-feed-button", "×");
     remove.type = "button";
-    remove.setAttribute("aria-label", `Remove ${feed.name}`);
-    remove.title = `Remove ${feed.name}`;
+    remove.setAttribute("aria-label", t("removeSource", { name: feed.name }));
+    remove.title = t("removeSource", { name: feed.name });
     remove.addEventListener("click", () => removeFeed(feed.url));
     row.append(avatar, details, remove);
     elements.sourceList.append(row);
@@ -269,11 +376,11 @@ function render() {
   renderWarning();
   renderStories();
   if (state.lastUpdated) {
-    elements.updateNote.textContent = `Updated ${relativeTime(state.lastUpdated)}`;
+    elements.updateNote.textContent = t("updated", { time: relativeTime(state.lastUpdated) });
   } else if (state.loading) {
-    elements.updateNote.textContent = "Checking your sources…";
+    elements.updateNote.textContent = t("checking");
   } else {
-    elements.updateNote.textContent = "Ready when you are";
+    elements.updateNote.textContent = t("ready");
   }
   elements.refresh.classList.toggle("is-loading", state.loading);
   elements.refresh.disabled = state.loading;
@@ -286,11 +393,11 @@ function renderWarning() {
     return;
   }
   const names = state.failedFeeds.map(feed => feed.name);
-  const label = names.length === 1 ? `${names[0]} couldn't be reached` : `${names.length} sources couldn't be reached`;
+  const label = names.length === 1 ? t("oneFeedFailed", { name: names[0] }) : t("manyFeedsFailed", { count: names.length });
   const failedUrls = new Set(state.failedFeeds.map(feed => feed.url));
   const hasSavedStories = state.items.some(item => failedUrls.has(item.feedUrl));
   const detail = state.feedErrors[0]?.message;
-  elements.warning.textContent = `${label}. Other available stories are shown${hasSavedStories ? ", along with saved stories for unavailable sources" : ""}.${detail ? ` Last error: ${detail}` : ""}`;
+  elements.warning.textContent = `${label} ${t("otherStoriesShown")}${hasSavedStories ? ` ${t("savedStoriesShown")}` : ""}.${detail ? ` ${t("lastError")} ${detail}` : ""}`;
   elements.warning.hidden = false;
 }
 
@@ -438,7 +545,7 @@ function makeStoryCard(item) {
   meta.append(makeElement("span", "source-name", item.source), makeElement("span", "meta-separator"));
   const time = makeElement("time", "", relativeTime(item.date));
   if (item.date) time.dateTime = item.date;
-  if (item.date) time.title = new Date(item.date).toLocaleString();
+  if (item.date) time.title = new Date(item.date).toLocaleString(currentLocale());
   meta.append(time);
 
   const heading = makeElement("h3", "card-title");
@@ -469,13 +576,13 @@ function makeStoryCard(item) {
 
 function relativeTime(value) {
   const timestamp = Date.parse(value || "");
-  if (!Number.isFinite(timestamp)) return "Time unknown";
+  if (!Number.isFinite(timestamp)) return t("timeUnknown");
   const seconds = Math.round((timestamp - Date.now()) / 1000);
   const units = [
     [31536000, "year"], [2592000, "month"], [604800, "week"],
     [86400, "day"], [3600, "hour"], [60, "minute"]
   ];
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const formatter = new Intl.RelativeTimeFormat(currentLocale(), { numeric: "auto" });
   for (const [length, unit] of units) {
     if (Math.abs(seconds) >= length) return formatter.format(Math.round(seconds / length), unit);
   }
@@ -767,11 +874,11 @@ async function addFeed(event) {
   let url;
   try { url = normalizeFeedUrl(elements.feedUrl.value.trim()); }
   catch (error) {
-    elements.formMessage.textContent = error.message || "Enter a valid RSS or Atom feed URL.";
+    elements.formMessage.textContent = error.message || t("invalidFeed");
     return;
   }
   if (state.feeds.some(feed => feed.url === url)) {
-    elements.formMessage.textContent = "That feed is already in your sources.";
+    elements.formMessage.textContent = t("duplicateFeed");
     return;
   }
   state.feeds.push({ name: displayNameFromUrl(url), url });
@@ -799,6 +906,16 @@ elements.search.addEventListener("input", () => {
 });
 
 elements.refresh.addEventListener("click", () => refreshFeeds());
+elements.language.addEventListener("click", () => {
+  currentLanguage = currentLanguage === "te" ? "en" : "te";
+  try { localStorage.setItem(LANGUAGE_STORAGE_KEY, currentLanguage); } catch { /* Language still applies for this page view. */ }
+  applyStaticTranslations();
+  setTodayLabel();
+  setTheme(document.documentElement.dataset.theme || "light");
+  render();
+  processTranslationQueue();
+});
+
 elements.theme.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   setTheme(next);
@@ -818,6 +935,9 @@ document.addEventListener("keydown", event => {
 });
 
 async function start() {
+  currentLanguage = readLanguage();
+  translationCache = readTranslationCache();
+  applyStaticTranslations();
   setTodayLabel();
   initializeTheme();
   renderManagerOnly();
