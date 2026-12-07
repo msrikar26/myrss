@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6f2">
-  <title>Daily Brief — RSS News Reader</title>
+  <title data-i18n-title="documentTitle">Daily Brief — RSS News Reader</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="#top" aria-label="Daily Brief home">
+      <a class="brand" href="#top" aria-label="Daily Brief home" data-i18n-aria="homeLabel">
         <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
         <span class="brand-name">daily<span>brief</span></span>
       </a>
@@ -19,13 +19,14 @@
       <div class="header-actions">
         <label class="search-box" for="search-input">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.7" cy="8.7" r="5.6"></circle><path d="m13 13 4 4"></path></svg>
-          <span class="visually-hidden">Search titles and summaries</span>
-          <input id="search-input" type="search" placeholder="Search the headlines…" autocomplete="off">
+          <span class="visually-hidden" data-i18n="searchLabel">Search titles and summaries</span>
+          <input id="search-input" type="search" placeholder="Search the headlines…" data-i18n-placeholder="searchPlaceholder" autocomplete="off">
           <kbd aria-hidden="true">/</kbd>
         </label>
-        <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Refresh feeds" title="Refresh feeds">
+        <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Refresh feeds" title="Refresh feeds" data-i18n-aria="refreshFeeds" data-i18n-title="refreshFeeds">
           <svg class="refresh-icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M16.2 7.1A6.6 6.6 0 0 0 4.5 5.6L3 7.2"></path><path d="M3 3.8v3.5h3.5"></path><path d="M3.8 12.9a6.6 6.6 0 0 0 11.7 1.5l1.5-1.6"></path><path d="M17 16.2v-3.5h-3.5"></path></svg>
         </button>
+        <button class="icon-button language-button" id="language-button" type="button" aria-label="Switch language to Telugu" title="Switch language to Telugu">తెలుగు</button>
         <button class="icon-button theme-button" id="theme-button" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
           <span class="theme-glyph" aria-hidden="true">☾</span>
         </button>
@@ -37,38 +38,38 @@
     <section class="welcome-panel" aria-labelledby="welcome-title">
       <div class="welcome-copy">
         <p class="eyebrow"><span class="live-dot" aria-hidden="true"></span><span id="today-label">YOUR DAILY EDITION</span></p>
-        <h1 id="welcome-title">A little more <em>informed.</em></h1>
-        <p class="welcome-note">The stories worth your attention, gathered from the sources you trust.</p>
+        <h1 id="welcome-title"><span data-i18n="welcomeLead">A little more</span> <em data-i18n="welcomeEm">informed.</em></h1>
+        <p class="welcome-note" data-i18n="welcomeNote">The stories worth your attention, gathered from the sources you trust.</p>
       </div>
       <div class="edition-stamp" aria-hidden="true">
-        <span class="stamp-top">A CLEARER VIEW</span>
+        <span class="stamp-top" data-i18n="stampTop">A CLEARER VIEW</span>
         <span class="stamp-mark">db<span>•</span></span>
-        <span class="stamp-bottom">YOUR NEWS, YOUR WAY</span>
+        <span class="stamp-bottom" data-i18n="stampBottom">YOUR NEWS, YOUR WAY</span>
       </div>
       <div class="welcome-orbit orbit-one" aria-hidden="true"></div>
       <div class="welcome-orbit orbit-two" aria-hidden="true"></div>
     </section>
 
-    <section class="sources-section" aria-label="News sources">
+    <section class="sources-section" aria-label="News sources" data-i18n-aria="newsSources">
       <div class="section-heading">
         <div>
-          <p class="section-kicker">YOUR NEWSROOM</p>
-          <h2>Latest stories <span class="story-count" id="story-count"></span></h2>
+          <p class="section-kicker" data-i18n="newsroom">YOUR NEWSROOM</p>
+          <h2><span data-i18n="latestStories">Latest stories</span> <span class="story-count" id="story-count"></span></h2>
         </div>
-        <p class="update-note" id="update-note">Ready when you are</p>
+        <p class="update-note" id="update-note" data-i18n="ready">Ready when you are</p>
       </div>
-      <div class="source-chips" id="source-chips" aria-label="Filter by source"></div>
+      <div class="source-chips" id="source-chips" aria-label="Filter by source" data-i18n-aria="filterBySource"></div>
     </section>
 
-    <section class="feed-manager" aria-label="Manage news feeds">
+    <section class="feed-manager" aria-label="Manage news feeds" data-i18n-aria="manageFeeds">
       <details id="feed-manager-details">
-        <summary><span class="manager-plus" aria-hidden="true">+</span><span>Manage your sources</span><span class="manager-count" id="manager-count"></span></summary>
+        <summary><span class="manager-plus" aria-hidden="true">+</span><span data-i18n="manageSources">Manage your sources</span><span class="manager-count" id="manager-count"></span></summary>
         <div class="manager-content">
-          <p class="manager-intro">Add any RSS or Atom feed. Your source list stays in this browser.</p>
+          <p class="manager-intro" data-i18n="managerIntro">Add any RSS or Atom feed. Your source list stays in this browser.</p>
           <form class="add-feed-form" id="add-feed-form">
-            <label class="visually-hidden" for="feed-url-input">RSS or Atom feed URL</label>
-            <input id="feed-url-input" name="feedUrl" type="url" placeholder="Paste an RSS or Atom feed URL" required inputmode="url">
-            <button class="add-button" type="submit"><span aria-hidden="true">+</span> Add source</button>
+            <label class="visually-hidden" for="feed-url-input" data-i18n="feedUrlLabel">RSS or Atom feed URL</label>
+            <input id="feed-url-input" name="feedUrl" type="url" placeholder="Paste an RSS or Atom feed URL" data-i18n-placeholder="feedUrlPlaceholder" required inputmode="url">
+            <button class="add-button" type="submit"><span aria-hidden="true">+</span> <span data-i18n="addSource">Add source</span></button>
           </form>
           <p class="form-message" id="form-message" aria-live="polite"></p>
           <ul class="source-list" id="source-list"></ul>
@@ -78,7 +79,7 @@
 
     <div class="feed-warning" id="feed-warning" role="status" hidden></div>
 
-    <section class="stories-section" aria-label="News stories">
+    <section class="stories-section" aria-label="News stories" data-i18n-aria="newsStories">
       <div class="story-grid" id="story-grid" role="list"></div>
       <div class="state-panel" id="state-panel" role="status" hidden></div>
       <div class="scroll-sentinel" id="scroll-sentinel" aria-hidden="true" hidden></div>
@@ -86,8 +87,8 @@
 
     <footer class="site-footer">
       <span class="footer-brand">daily<span>brief</span></span>
-      <span>A calmer way to keep up.</span>
-      <span class="footer-note">Feeds refresh automatically every 5 minutes</span>
+      <span data-i18n="footerCalm">A calmer way to keep up.</span>
+      <span class="footer-note" data-i18n="autoRefresh">Feeds refresh automatically every 5 minutes</span>
     </footer>
   </main>
 </body>
