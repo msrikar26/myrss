@@ -379,13 +379,15 @@ function makeStoryCard(item) {
 
   if (item.image) {
     const image = makeElement("img", "story-image");
-    image.src = item.image;
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
-    image.addEventListener("load", () => { placeholder.hidden = true; }, { once: true });
+    const revealImage = () => { placeholder.hidden = true; };
+    image.addEventListener("load", revealImage, { once: true });
     image.addEventListener("error", () => { image.remove(); }, { once: true });
     frame.append(image);
+    image.src = item.image;
+    if (image.complete && image.naturalWidth > 0) revealImage();
   }
   frame.append(makeElement("span", "image-source", item.source));
 
