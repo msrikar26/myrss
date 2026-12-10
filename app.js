@@ -6,15 +6,21 @@ const PROXIES = [
 ];
 
 const HACKER_NEWS_URL = "https://hnrss.org/frontpage";
-const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v3";
+const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v4";
 const INDIAN_FEEDS = [
   { name: "Indian Express", url: "https://indianexpress.com/section/india/feed/" },
-  { name: "India Today", url: "https://www.indiatoday.in/rss/1206514" },
   { name: "Times of India", url: "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms" }
 ];
 const TELUGU_FEEDS = [
-  { name: "ABP Desam (Telugu)", url: "https://telugu.abplive.com/news/feed" },
   { name: "Oneindia Telugu", url: "https://telugu.oneindia.com/rss/feeds/oneindia-telugu-fb.xml" }
+];
+const ADDITIONAL_FEEDS = [
+  { name: "CNN", url: "https://feeds.cnn.com/feed/faurecia/all.rss" },
+  { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml" },
+  { name: "PTI News", url: "https://news.google.com/rss/search?q=site%3Aptinews.com&hl=en-IN&gl=IN&ceid=IN%3Aen" },
+  { name: "IANS Live", url: "https://news.google.com/rss/search?q=site%3Aianslive.in&hl=en-IN&gl=IN&ceid=IN%3Aen" },
+  { name: "Indian Stock Market News", url: "https://news.google.com/rss/search?q=India%20stock%20market%20NSE%20BSE&hl=en-IN&gl=IN&ceid=IN%3Aen" },
+  { name: "IMD Weather Alerts", url: "https://mausam.imd.gov.in/imd_latest/contents/dist_nowcast_rss.php" }
 ];
 
 const DEFAULT_FEEDS = [
@@ -23,6 +29,7 @@ const DEFAULT_FEEDS = [
   { name: "NDTV", url: "https://feeds.feedburner.com/ndtvnews-top-stories" },
   ...INDIAN_FEEDS.map(feed => ({ ...feed })),
   ...TELUGU_FEEDS.map(feed => ({ ...feed })),
+  ...ADDITIONAL_FEEDS.map(feed => ({ ...feed })),
   { name: "TechCrunch", url: "https://techcrunch.com/feed/" }
 ];
 
@@ -103,10 +110,19 @@ function readFeeds() {
     if (!Array.isArray(parsed)) return defaults();
     let feeds = parsed.filter(feed => feed && typeof feed.url === "string" && typeof feed.name === "string");
 
-    // Migrate existing readers once: remove Hacker News, add Indian publishers, and keep custom sources.
+    // Remove requested sources once, add new feeds, and preserve custom sources.
     if (localStorage.getItem(FEED_MIGRATION_KEY) !== "done") {
-      feeds = feeds.filter(feed => normalizeLink(feed.url) !== normalizeLink(HACKER_NEWS_URL));
-      for (const feed of [...INDIAN_FEEDS, ...TELUGU_FEEDS]) {
+      const removedNames = new Set(["hacker news", "abp desam", "abp desam (telugu)", "india today"]);
+      const removedUrls = [
+        HACKER_NEWS_URL,
+        "https://telugu.abplive.com/news/feed",
+        "https://www.indiatoday.in/rss/1206514"
+      ].map(normalizeLink);
+      feeds = feeds.filter(feed =>
+        !removedNames.has(feed.name.trim().toLowerCase()) &&
+        !removedUrls.includes(normalizeLink(feed.url))
+      );
+      for (const feed of [...INDIAN_FEEDS, ...TELUGU_FEEDS, ...ADDITIONAL_FEEDS]) {
         if (!feeds.some(current => normalizeLink(current.url) === normalizeLink(feed.url))) feeds.push({ ...feed });
       }
       try {
