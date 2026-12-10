@@ -6,7 +6,7 @@ const PROXIES = [
 ];
 
 const HACKER_NEWS_URL = "https://hnrss.org/frontpage";
-const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v4";
+const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v5";
 const INDIAN_FEEDS = [
   { name: "Indian Express", url: "https://indianexpress.com/section/india/feed/" },
   { name: "Times of India", url: "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms" }
@@ -17,9 +17,12 @@ const TELUGU_FEEDS = [
 const ADDITIONAL_FEEDS = [
   { name: "CNN", url: "https://feeds.cnn.com/feed/faurecia/all.rss" },
   { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml" },
-  { name: "PTI News", url: "https://news.google.com/rss/search?q=site%3Aptinews.com&hl=en-IN&gl=IN&ceid=IN%3Aen" },
-  { name: "IANS Live", url: "https://news.google.com/rss/search?q=site%3Aianslive.in&hl=en-IN&gl=IN&ceid=IN%3Aen" },
-  { name: "Indian Stock Market News", url: "https://news.google.com/rss/search?q=India%20stock%20market%20NSE%20BSE&hl=en-IN&gl=IN&ceid=IN%3Aen" },
+  { name: "Business Standard Markets", url: "https://www.business-standard.com/rss/markets-106.rss" },
+  { name: "LiveMint Markets", url: "https://www.livemint.com/rss/markets" },
+  { name: "LiveMint Technology", url: "https://www.livemint.com/rss/technology" },
+  { name: "LiveMint Science", url: "https://www.livemint.com/rss/science" },
+  { name: "LiveMint Sports", url: "https://www.livemint.com/rss/sports" },
+  { name: "ESPNcricinfo", url: "https://www.cricinfo.com/rss/content/story/feeds/0.xml" },
   { name: "IMD Weather Alerts", url: "https://mausam.imd.gov.in/imd_latest/contents/dist_nowcast_rss.php" }
 ];
 
@@ -112,11 +115,17 @@ function readFeeds() {
 
     // Remove requested sources once, add new feeds, and preserve custom sources.
     if (localStorage.getItem(FEED_MIGRATION_KEY) !== "done") {
-      const removedNames = new Set(["hacker news", "abp desam", "abp desam (telugu)", "india today"]);
+      const removedNames = new Set([
+        "hacker news", "abp desam", "abp desam (telugu)", "india today",
+        "pti news", "ians live", "indian stock market news"
+      ]);
       const removedUrls = [
         HACKER_NEWS_URL,
         "https://telugu.abplive.com/news/feed",
-        "https://www.indiatoday.in/rss/1206514"
+        "https://www.indiatoday.in/rss/1206514",
+        "https://news.google.com/rss/search?q=site%3Aptinews.com&hl=en-IN&gl=IN&ceid=IN%3Aen",
+        "https://news.google.com/rss/search?q=site%3Aianslive.in&hl=en-IN&gl=IN&ceid=IN%3Aen",
+        "https://news.google.com/rss/search?q=India%20stock%20market%20NSE%20BSE&hl=en-IN&gl=IN&ceid=IN%3Aen"
       ].map(normalizeLink);
       feeds = feeds.filter(feed =>
         !removedNames.has(feed.name.trim().toLowerCase()) &&
