@@ -6,7 +6,7 @@ const PROXIES = [
 ];
 
 const HACKER_NEWS_URL = "https://hnrss.org/frontpage";
-const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v6";
+const FEED_MIGRATION_KEY = "dailybrief.feeds.migration.v7";
 const INDIAN_FEEDS = [
   { name: "Indian Express", url: "https://indianexpress.com/section/india/feed/" },
   { name: "Times of India", url: "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms" }
@@ -22,7 +22,7 @@ const ADDITIONAL_FEEDS = [
   { name: "LiveMint Science", url: "https://www.livemint.com/rss/science" },
   { name: "LiveMint Sports", url: "https://www.livemint.com/rss/sports" },
   { name: "ESPNcricinfo", url: "https://www.cricinfo.com/rss/content/story/feeds/0.xml" },
-  { name: "IMD Weather Alerts", url: "https://mausam.imd.gov.in/imd_latest/contents/dist_nowcast_rss.php" }
+  { name: "BBC Weather - Hyderabad", url: "https://weather-broker-cdn.api.bbci.co.uk/en/forecast/rss/3day/1269843" }
 ];
 
 const DEFAULT_FEEDS = [
@@ -116,7 +116,7 @@ function readFeeds() {
     if (localStorage.getItem(FEED_MIGRATION_KEY) !== "done") {
       const removedNames = new Set([
         "hacker news", "abp desam", "abp desam (telugu)", "india today",
-        "pti news", "ians live", "indian stock market news", "business standard markets"
+        "pti news", "ians live", "indian stock market news", "business standard markets", "imd weather alerts"
       ]);
       const removedUrls = [
         HACKER_NEWS_URL,
@@ -125,7 +125,8 @@ function readFeeds() {
         "https://news.google.com/rss/search?q=site%3Aptinews.com&hl=en-IN&gl=IN&ceid=IN%3Aen",
         "https://news.google.com/rss/search?q=site%3Aianslive.in&hl=en-IN&gl=IN&ceid=IN%3Aen",
         "https://news.google.com/rss/search?q=India%20stock%20market%20NSE%20BSE&hl=en-IN&gl=IN&ceid=IN%3Aen",
-        "https://www.business-standard.com/rss/markets-106.rss"
+        "https://www.business-standard.com/rss/markets-106.rss",
+        "https://mausam.imd.gov.in/imd_latest/contents/dist_nowcast_rss.php"
       ].map(normalizeLink);
       feeds = feeds.filter(feed =>
         !removedNames.has(feed.name.trim().toLowerCase()) &&
