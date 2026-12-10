@@ -38,7 +38,7 @@ const CACHE_STORAGE_KEY = "dailybrief.cache.v2";
 const THEME_STORAGE_KEY = "dailybrief.theme.v1";
 const CACHE_TTL = 5 * 60 * 1000;
 const REQUEST_TIMEOUT = 10 * 1000;
-const PROXY_TIMEOUTS = [3300, 1400, 5300]; // Keep the per-feed budget at 10 seconds.
+const PROXY_HEDGE_DELAYS = [0, 1200, 2800]; // Start fallbacks early within the 10-second per-feed limit.
 const PAGE_SIZE = 24;
 
 const LANGUAGE_STORAGE_KEY = "dailybrief.language.v1";
@@ -413,8 +413,12 @@ function renderWarning() {
   const label = names.length === 1 ? t("oneFeedFailed", { name: names[0] }) : t("manyFeedsFailed", { count: names.length });
   const failedUrls = new Set(state.failedFeeds.map(feed => feed.url));
   const hasSavedStories = state.items.some(item => failedUrls.has(item.feedUrl));
-  const detail = currentLanguage === "te" ? "" : state.feedErrors[0]?.message;
-  elements.warning.textContent = `${label} ${t("otherStoriesShown")}${hasSavedStories ? ` ${t("savedStoriesShown")}` : ""}.${detail ? ` ${t("lastError")} ${detail}` : ""}`;
+  const errorRecord = state.feedErrors[0];
+  const failedSource = state.feeds.find(feed => feed.url === errorRecord?.feedUrl)?.name;
+  const detail = currentLanguage === "te" ? "" : errorRecord?.message;
+  const sourceList = ` (${names.join(", ")})`;
+  const errorDetail = detail ? ` ${t("lastError")} ${failedSource ? `${failedSource}: ` : ""}${detail}` : "";
+  elements.warning.textContent = `${label}${sourceList}. ${t("otherStoriesShown")}${hasSavedStories ? ` ${t("savedStoriesShown")}` : ""}.${errorDetail}`;
   elements.warning.hidden = false;
 }
 
@@ -762,43 +766,87 @@ async function fetchFeed(feed) {
   const deadline = Date.now() + REQUEST_TIMEOUT;
   let lastError = new Error("No proxy returned a response.");
 
-  for (let index = 0; index < PROXIES.length; index += 1) {
-    const makeProxyUrl = PROXIES[index];
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) break;
+  return new Promise((resolve, reject) => {
+    const started = PROXIES.map(() => false);
+    const controllers = new Set();
+    const timers = new Set();
+    let completed = 0;
+    let settled = false;
 
-    const controller = new AbortController();
-    const attemptTimeout = Math.min(PROXY_TIMEOUTS[index] ?? remaining, remaining);
-    let timeoutId;
-    const timeout = new Promise((_, reject) => {
-      timeoutId = window.setTimeout(() => {
-        controller.abort();
-        reject(new Error(`Proxy timed out after ${(attemptTimeout / 1000).toFixed(1)} seconds.`));
-      }, attemptTimeout);
-    });
-    const request = (async () => {
-      const response = await fetch(makeProxyUrl(feed.url), {
+    const clearPending = () => {
+      for (const timer of timers) window.clearTimeout(timer);
+      timers.clear();
+      for (const controller of controllers) controller.abort();
+      controllers.clear();
+    };
+
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearPending();
+      callback(value);
+    };
+
+    const startNext = () => {
+      const nextIndex = started.findIndex(wasStarted => !wasStarted);
+      if (nextIndex >= 0) startAttempt(nextIndex);
+    };
+
+    const startAttempt = index => {
+      if (settled || started[index]) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return;
+
+      started[index] = true;
+      const controller = new AbortController();
+      controllers.add(controller);
+
+      fetch(PROXIES[index](feed.url), {
         signal: controller.signal,
         cache: "no-store",
         credentials: "omit"
-      });
-      if (!response.ok) throw new Error(`Proxy returned HTTP ${response.status}.`);
-      return parseFeed(await response.text(), feed);
-    })();
+      })
+        .then(response => {
+          if (!response.ok) throw new Error(`Proxy returned HTTP ${response.status}.`);
+          return response.text();
+        })
+        .then(xmlText => parseFeed(xmlText, feed))
+        .then(items => finish(resolve, items))
+        .catch(error => {
+          controllers.delete(controller);
+          if (settled) return;
 
-    try {
-      return await Promise.race([request, timeout]);
-    } catch (error) {
-      lastError = error;
-    } finally {
-      window.clearTimeout(timeoutId);
+          lastError = error;
+          completed += 1;
+          if (completed >= PROXIES.length) {
+            const message = Date.now() >= deadline ? "Feed timed out after 10 seconds." : "All proxies failed.";
+            finish(reject, new Error(`${message} Last proxy error: ${lastError.message}`));
+            return;
+          }
+          startNext();
+        });
+    };
+
+    const schedule = (callback, delay) => {
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
+        if (!settled) callback();
+      }, delay);
+      timers.add(timer);
+    };
+
+    for (let index = 1; index < PROXIES.length; index += 1) {
+      schedule(() => startAttempt(index), PROXY_HEDGE_DELAYS[index] ?? index * 1200);
     }
-  }
 
-  if (Date.now() >= deadline) throw new Error(`Feed timed out after 10 seconds. Last proxy error: ${lastError.message}`);
-  throw new Error(`All proxies failed. Last proxy error: ${lastError.message}`);
+    schedule(() => {
+      lastError = new Error("Proxy requests exceeded their shared deadline.");
+      finish(reject, new Error(`Feed timed out after 10 seconds. Last proxy error: ${lastError.message}`));
+    }, REQUEST_TIMEOUT);
+
+    startAttempt(0);
+  });
 }
-
 function normalizeLink(link) {
   if (!link) return "";
   try {
